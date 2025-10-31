@@ -4,8 +4,7 @@ use reqwest;
 use serde::Deserialize;
 use chrono::{NaiveDate, Utc, Days};
 
-#[allow(dead_code)]
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct RawLesson {
     lesson_number: String,
     place: String,
@@ -16,7 +15,6 @@ struct RawLesson {
     date_lesson: String
 }
 
-#[allow(dead_code)]
 #[derive(Clone)]
 struct Lesson {
     date: NaiveDate,
@@ -28,9 +26,8 @@ struct Lesson {
     teacher: String
 }
 
-
-impl Lesson {
-    fn from_raw_lesson(raw_lesson: &RawLesson) -> Lesson {
+impl From<RawLesson> for Lesson {
+    fn from(raw_lesson: RawLesson) -> Self {
         Lesson {
             date: NaiveDate::parse_from_str(raw_lesson.date_lesson.as_str(), "%Y-%m-%d").unwrap(),
             number: raw_lesson.lesson_number.parse().unwrap(),
@@ -41,6 +38,39 @@ impl Lesson {
             teacher: raw_lesson.teacher_name.clone()
         }
     }
+}
+
+pub trait FromRawLesson<T> 
+{
+    fn from_raw_lesson(self) -> T;
+} 
+
+impl FromRawLesson<Vec<Lesson>> for Vec<RawLesson>
+{
+    fn from_raw_lesson(self) -> Vec<Lesson> {
+        let mut lessons: Vec<Lesson> = vec![];
+        for raw_lesson in self {
+            lessons.push(raw_lesson.into());
+        }
+        lessons
+    }
+}
+
+fn get_json_responce(url: &str) -> reqwest::blocking::Response {
+    match reqwest::blocking::get(url) {
+        Ok(req) => req,
+        Err(e) => panic!("{e}")
+    }
+}
+
+fn get_raw_lessons(resp: reqwest::blocking::Response) -> Vec<RawLesson> {
+    match resp.json() {
+        Ok(raw_ls) => raw_ls,
+        Err(e) => panic!("{e}")
+    }
+}
+
+impl Lesson {
 
     fn display(&self) -> String {
         format!("Дата: {}\n\
@@ -66,17 +96,14 @@ impl Lesson {
     }
 }
 
+fn get_lessons(url: &str) -> Vec<Lesson> {
+    get_raw_lessons(get_json_responce(url)).from_raw_lesson()
+}
 
 fn main() {
     let url = "https://portal.kuzstu.ru/api/student_schedule?group_id=6759";
-    let responce = reqwest::blocking::get(url);
 
-    let raw_lessons: Vec<RawLesson> = responce
-        .expect("Error occured while getting shedule!")
-        .json()
-        .expect("Error occured while parsing shedule!");
-
-    let lessons: Vec<Lesson> = raw_lessons.iter().map(|raw_lesson| Lesson::from_raw_lesson(raw_lesson)).collect();
+    let lessons = get_lessons(url);
 
     let current_date: NaiveDate = Utc::now().naive_utc().into();
     let prev_date: NaiveDate = current_date.clone().checked_sub_days(Days::new(1)).unwrap();
